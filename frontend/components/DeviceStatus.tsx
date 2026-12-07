@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getCurrentDevice,
   type AndroidDevice,
@@ -20,22 +20,74 @@ export default function DeviceStatus() {
     error: null,
   });
 
+  const requestInProgress = useRef(false);
+  const isMounted = useRef(false);
+
+  // Initial device query.
   useEffect(() => {
-    let isActive = true;
+    isMounted.current = true;
 
-    async function loadDevice() {
-      try {
-        const response = await getCurrentDevice();
+    if (!requestInProgress.current) {
+      requestInProgress.current = true;
 
-        if (isActive) {
+      void getCurrentDevice()
+        .then((response) => {
+          if (isMounted.current) {
+            setStatus({
+              device: response.connected ? response.device : null,
+              loading: false,
+              error: null,
+            });
+          }
+        })
+        .catch((error: unknown) => {
+          if (isMounted.current) {
+            setStatus({
+              device: null,
+              loading: false,
+              error:
+                error instanceof Error
+                  ? error.message
+                  : "Unable to retrieve device information.",
+            });
+          }
+        })
+        .finally(() => {
+          requestInProgress.current = false;
+        });
+    }
+
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
+
+  // Manual device refresh.
+  const refreshDevice = useCallback(() => {
+    if (requestInProgress.current) {
+      return;
+    }
+
+    requestInProgress.current = true;
+
+    setStatus((current) => ({
+      ...current,
+      loading: true,
+      error: null,
+    }));
+
+    void getCurrentDevice()
+      .then((response) => {
+        if (isMounted.current) {
           setStatus({
             device: response.connected ? response.device : null,
             loading: false,
             error: null,
           });
         }
-      } catch (error) {
-        if (isActive) {
+      })
+      .catch((error: unknown) => {
+        if (isMounted.current) {
           setStatus({
             device: null,
             loading: false,
@@ -45,14 +97,10 @@ export default function DeviceStatus() {
                 : "Unable to retrieve device information.",
           });
         }
-      }
-    }
-
-    loadDevice();
-
-    return () => {
-      isActive = false;
-    };
+      })
+      .finally(() => {
+        requestInProgress.current = false;
+      });
   }, []);
 
   const { device, loading, error } = status;
@@ -69,6 +117,7 @@ export default function DeviceStatus() {
           <h2 className="text-lg font-semibold text-zinc-900 dark:text-white">
             Dispositivo Android
           </h2>
+
           <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
             Status da conexão ADB
           </p>
@@ -91,12 +140,41 @@ export default function DeviceStatus() {
         </span>
       </div>
 
-      {loading ? (
+      <div className="mt-5">
+        <button
+          type="button"
+          onClick={refreshDevice}
+          disabled={loading}
+          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <svg
+            className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={2}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M4 4v5h5M20 20v-5h-5M5.6 9A7 7 0 0 1 18 6l2 3M18.4 15A7 7 0 0 1 6 18l-2-3"
+            />
+          </svg>
+
+          {loading ? "Atualizando..." : "Atualizar conexão"}
+        </button>
+      </div>
+
+      {loading && !device ? (
         <p className="mt-6 text-sm text-zinc-500 dark:text-zinc-400">
           Consultando dispositivo Android...
         </p>
       ) : error ? (
-        <div className="mt-6 rounded-lg bg-red-50 p-4 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
+        <div
+          role="alert"
+          className="mt-6 rounded-lg bg-red-50 p-4 text-sm text-red-700 dark:bg-red-950 dark:text-red-300"
+        >
           <p className="font-medium">
             Não foi possível consultar o dispositivo.
           </p>
